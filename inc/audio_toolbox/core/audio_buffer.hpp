@@ -18,7 +18,7 @@ class AudioBuffer
     // Attributes // == == == == == == == == == == == == == == == == == == == ==
 
     real_type* buffer;
-    uint32_t num_samples;
+    uint64_t num_samples;
     uint32_t num_channels;
 
     // Construction/Move // == == == == == == == == == == == == == == == == == ==
@@ -29,15 +29,17 @@ class AudioBuffer
     /**
      * @param num_samples Number of samples per channel.
      * @param num_channels Number of channels.
+     * @throws std::length_error If the buffer size in bytes does not fit in a size_t.
+     * @throws std::bad_alloc If the allocation fails.
      */
-    AudioBuffer(uint32_t num_samples, uint32_t num_channels = 1);
+    AudioBuffer(uint64_t num_samples, uint32_t num_channels = 1);
     AudioBuffer(AudioBuffer&& other);
     AudioBuffer& operator=(AudioBuffer&& other) noexcept;
     ~AudioBuffer();
 
     // Getters // == == == == == == == == == == == == == == == == == == == == ==
 
-    inline uint32_t get_num_samples() const noexcept
+    inline uint64_t get_num_samples() const noexcept
     {
         return num_samples;
     }
@@ -47,7 +49,10 @@ class AudioBuffer
         return num_channels;
     }
 
-    inline uint32_t size() const noexcept
+    /**
+     * @brief Total number of values in the buffer (num_samples * num_channels).
+     */
+    inline uint64_t size() const noexcept
     {
         return num_samples * num_channels;
     }
@@ -60,24 +65,57 @@ class AudioBuffer
      * @param index Index of the buffer.
      * @return Reference to the buffer at the given index.
      */
-    inline real_type& operator[](uint32_t index) noexcept
+    inline real_type& operator[](uint64_t index) noexcept
+    {
+        return buffer[index];
+    }
+
+    /**
+     * @brief Read access to the underlying buffer.
+     *
+     * @param index Index of the buffer.
+     * @return Const reference to the buffer at the given index.
+     */
+    inline const real_type& operator[](uint64_t index) const noexcept
     {
         return buffer[index];
     }
 
     // Begin and end iterators wrap the raw buffer.
-    inline real_type* begin() noexcept;
-    inline const real_type* begin() const noexcept;
-    inline real_type* end() noexcept;
-    inline const real_type* end() const noexcept;
+    inline real_type* begin() noexcept
+    {
+        return buffer;
+    }
 
-    // Raw pointers.
+    inline const real_type* begin() const noexcept
+    {
+        return buffer;
+    }
+
+    inline real_type* end() noexcept
+    {
+        return buffer + size();
+    }
+
+    inline const real_type* end() const noexcept
+    {
+        return buffer + size();
+    }
+
+    /**
+     * @brief Read-only pointer to the underlying buffer.
+     */
     inline const real_type* get_read_ptr() const noexcept
     {
         return buffer;
     }
 
-    inline real_type* get_write_ptr() const noexcept
+    /**
+     * @brief Mutable pointer to the underlying buffer.
+     *
+     * Not available on a const buffer: use get_read_ptr() there.
+     */
+    inline real_type* get_write_ptr() noexcept
     {
         return buffer;
     }
@@ -89,7 +127,7 @@ class AudioBuffer
      *
      * @param output Target buffer (num_samples * num_channels).
      */
-    void copy_to(real_type* output) noexcept;
+    void copy_to(real_type* output) const noexcept;
 
     /**
      * @brief Copy the content of a raw buffer to the buffer.
@@ -99,22 +137,26 @@ class AudioBuffer
     void copy_from(const real_type* input) noexcept;
 
     /**
-     * @brief Copy a channel of a buffer to a mono buffer.
+     * @brief Copy one channel of this buffer into a mono buffer.
      *
-     * @param mono_buffer Target buffer. Should have the same num_samples as the
-     * source.
-     * @param channel Channel to copy.
+     * Reads from this buffer and writes into `dst`.
+     *
+     * @param channel Channel of this buffer to read.
+     * @param dst Target mono buffer. Should have the same num_samples as this
+     * buffer.
      */
-    void copy_from_channel(AudioBuffer& mono_buffer, uint32_t channel) noexcept;
+    void copy_channel_to(uint32_t channel, AudioBuffer& dst) noexcept;
 
     /**
-     * @brief Copy a mono buffer to a specific channel.
+     * @brief Overwrite one channel of this buffer with a mono buffer.
      *
-     * @param mono_buffer Source buffer. Should have the same num_samples as the
-     * target.
-     * @param channel Channel to copy to.
+     * Reads from `src` and writes into this buffer.
+     *
+     * @param channel Channel of this buffer to write.
+     * @param src Source mono buffer. Should have the same num_samples as this
+     * buffer.
      */
-    void copy_to_channel(AudioBuffer& mono_buffer, uint32_t channel) noexcept;
+    void copy_channel_from(uint32_t channel, AudioBuffer& src) noexcept;
 
     /**
      * @brief Interleave multiple mono buffers into one.
@@ -171,7 +213,7 @@ void AudioBuffer::interleave_from(Args&... buffers) noexcept
     uint32_t num_buffers = static_cast<uint32_t>(sizeof...(buffers));
     uint32_t selected_channels = std::min(num_buffers, num_channels);
 
-    for (uint32_t i = 0; i < num_samples; i++)
+    for (uint64_t i = 0; i < num_samples; i++)
     {
         for (uint32_t j = 0; j < selected_channels; j++)
         {

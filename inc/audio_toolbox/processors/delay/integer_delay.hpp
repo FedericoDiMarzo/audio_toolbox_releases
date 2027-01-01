@@ -69,6 +69,14 @@ class IntegerDelay : public BaseProcessor<IntegerDelay>
         return delay;
     }
 
+    /**
+     * @brief Get the maximum delay in samples set at construction.
+     */
+    inline uint32_t get_max_delay() const noexcept
+    {
+        return delay_max;
+    }
+
     inline CircularBuffer<real_type>& get_buffer() noexcept
     {
         return buffer;
@@ -79,7 +87,7 @@ class IntegerDelay : public BaseProcessor<IntegerDelay>
     inline real_type process_mono_sample(const real_type input) noexcept
     {
         buffer.push(input);
-        return buffer[delay + 1];
+        return buffer[delay];
     }
 
     inline void reset() noexcept

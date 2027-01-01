@@ -1,3 +1,6 @@
+#include <exception>
+#include <limits>
+#include <new>
 
 namespace audio_toolbox
 {
@@ -5,7 +8,18 @@ namespace audio_toolbox
 _AUDIO_BUFFER_TEMPLATE
 _AUDIO_BUFFER_TYPE::AudioBufferStatic()
 {
-    buffer = (T*)pffft_aligned_malloc(LEN * CHANNELS * sizeof(T));
+    static_assert(static_cast<uint64_t>(LEN) * CHANNELS <=
+                      (std::numeric_limits<size_t>::max() - MALLOC_V4SF_ALIGNMENT) / sizeof(T),
+                  "AudioBufferStatic size in bytes does not fit in a size_t.");
+    buffer = (T*)pffft_aligned_malloc(static_cast<size_t>(size()) * sizeof(T));
+    if (buffer == nullptr)
+    {
+#if AT_NO_EXCEPTIONS == 1
+        std::terminate();
+#else
+        throw std::bad_alloc();
+#endif
+    }
     clear();
 }
 
@@ -16,7 +30,7 @@ _AUDIO_BUFFER_TYPE::~AudioBufferStatic()
 }
 
 _AUDIO_BUFFER_TEMPLATE
-T& _AUDIO_BUFFER_TYPE::operator[](uint32_t index) noexcept
+T& _AUDIO_BUFFER_TYPE::operator[](uint64_t index) noexcept
 {
     return buffer[index];
 }
@@ -36,13 +50,13 @@ const T* _AUDIO_BUFFER_TYPE::begin() const noexcept
 _AUDIO_BUFFER_TEMPLATE
 T* _AUDIO_BUFFER_TYPE::end() noexcept
 {
-    return buffer + LEN * CHANNELS;
+    return buffer + size();
 }
 
 _AUDIO_BUFFER_TEMPLATE
 const T* _AUDIO_BUFFER_TYPE::end() const noexcept
 {
-    return buffer + LEN * CHANNELS;
+    return buffer + size();
 }
 
 _AUDIO_BUFFER_TEMPLATE
@@ -70,32 +84,32 @@ uint32_t _AUDIO_BUFFER_TYPE::get_channels() const noexcept
 }
 
 _AUDIO_BUFFER_TEMPLATE
-uint32_t _AUDIO_BUFFER_TYPE::size() const noexcept
+uint64_t _AUDIO_BUFFER_TYPE::size() const noexcept
 {
-    return get_channels() * get_len();
+    return static_cast<uint64_t>(LEN) * CHANNELS;
 }
 
 _AUDIO_BUFFER_TEMPLATE
 void _AUDIO_BUFFER_TYPE::copy_to(T* output) noexcept
 {
-    std::copy(buffer, buffer + LEN * CHANNELS, output);
+    std::copy(buffer, buffer + size(), output);
 }
 
 _AUDIO_BUFFER_TEMPLATE
-void _AUDIO_BUFFER_TYPE::copy_from_channel(AudioBufferStatic<LEN, 1, T>& mono_buffer, uint32_t channel) noexcept
+void _AUDIO_BUFFER_TYPE::copy_channel_to(uint32_t channel, AudioBufferStatic<LEN, 1, T>& dst) noexcept
 {
-    for (uint32_t i = 0; i < LEN; i++)
+    for (uint64_t i = 0; i < LEN; i++)
     {
-        mono_buffer[i] = buffer[i * CHANNELS + channel];
+        dst[i] = buffer[i * CHANNELS + channel];
     }
 }
 
 _AUDIO_BUFFER_TEMPLATE
-void _AUDIO_BUFFER_TYPE::copy_to_channel(AudioBufferStatic<LEN, 1, T>& mono_buffer, uint32_t channel) noexcept
+void _AUDIO_BUFFER_TYPE::copy_channel_from(uint32_t channel, AudioBufferStatic<LEN, 1, T>& src) noexcept
 {
-    for (uint32_t i = 0; i < LEN; i++)
+    for (uint64_t i = 0; i < LEN; i++)
     {
-        buffer[i * CHANNELS + channel] = mono_buffer[i];
+        buffer[i * CHANNELS + channel] = src[i];
     }
 }
 
@@ -105,7 +119,7 @@ void _AUDIO_BUFFER_TYPE::interleave_from(Buffers&... buffers) noexcept
 {
     static_assert(sizeof...(Buffers) == CHANNELS, "Number of buffers must match number of channels");
     std::array<AudioBufferStatic<LEN, 1, T>*, CHANNELS> buffer_array = { &buffers... };
-    for (uint32_t i = 0; i < LEN; i++)
+    for (uint64_t i = 0; i < LEN; i++)
     {
         for (uint32_t j = 0; j < CHANNELS; j++)
         {
@@ -117,19 +131,19 @@ void _AUDIO_BUFFER_TYPE::interleave_from(Buffers&... buffers) noexcept
 _AUDIO_BUFFER_TEMPLATE
 void _AUDIO_BUFFER_TYPE::clear() noexcept
 {
-    std::fill(buffer, buffer + LEN * CHANNELS, T(0));
+    std::fill(buffer, buffer + size(), T(0));
 }
 
 _AUDIO_BUFFER_TEMPLATE
 void _AUDIO_BUFFER_TYPE::scale(T gain) noexcept
 {
-    apply_gain(buffer, LEN * CHANNELS, gain);
+    apply_gain(buffer, size(), gain);
 }
 
 _AUDIO_BUFFER_TEMPLATE
 void _AUDIO_BUFFER_TYPE::scale_db(T gain_db) noexcept
 {
-    apply_gain_db(buffer, LEN * CHANNELS, gain_db);
+    apply_gain_db(buffer, size(), gain_db);
 }
 
 // Real <-> Complex conversions // == == == == == == == == == == == == == ==

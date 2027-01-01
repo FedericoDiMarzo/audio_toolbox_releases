@@ -19,7 +19,8 @@ _CIRCULAR_BUFFER_TYPE::CircularBuffer(uint32_t length)
 _CIRCULAR_BUFFER_TEMPLATE
 T _CIRCULAR_BUFFER_TYPE::operator[](int32_t index)
 {
-    return buffer[(head_index - index) & mask];
+    // head_index is the next slot to write, so the newest element is one behind it.
+    return buffer[(head_index - 1 - index) & mask];
 }
 
 _CIRCULAR_BUFFER_TEMPLATE

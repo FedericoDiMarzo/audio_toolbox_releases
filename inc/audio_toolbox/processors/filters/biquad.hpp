@@ -86,6 +86,44 @@ class Biquad : public BaseProcessor<Biquad>
      */
     Biquad(BiquadFilterType type, uint32_t sample_rate, real_type frequency, real_type q, real_type gain_db = 0.0f);
 
+    /**
+     * @brief Set the normalized coefficients (a0 = 1).
+     *
+     * Only the coefficients change: the filter state is kept, so the
+     * coefficients can be changed while processing without a discontinuity.
+     * Call reset() to clear the state.
+     *
+     * @param b0
+     * @param b1
+     * @param b2
+     * @param a1
+     * @param a2
+     */
+    void set(real_type b0, real_type b1, real_type b2, real_type a1, real_type a2);
+
+    /**
+     * @brief Redesign the filter with a given type.
+     *
+     * Like set(), this only changes the coefficients and keeps the filter
+     * state, so the filter can be modulated. Each design is stable on its own;
+     * the transposed direct form II used here behaves well under smooth
+     * coefficient changes, but very fast, large jumps can still cause
+     * transients.
+     *
+     * @param type Filter type.
+     * @param sample_rate Sample rate of the filter.
+     * @param frequency Center frequency of the filter.
+     * @param q Quality factor of the filter.
+     * @param gain_db Gain of the filter in decibels.
+     */
+    void
+    design(BiquadFilterType type, uint32_t sample_rate, real_type frequency, real_type q, real_type gain_db = 0.0f);
+
+    /**
+     * @brief Clear the filter state.
+     */
+    void reset() noexcept;
+
     void process_sample(const real_type* input, real_type* output) noexcept;
 
     /**
@@ -112,17 +150,6 @@ class Biquad : public BaseProcessor<Biquad>
     real_type B[3];
     real_type A[2];
     real_type wz[2];
-
-    /**
-     * @brief Sets the gain parameters.
-     *
-     * @param b0
-     * @param b1
-     * @param b2
-     * @param a1
-     * @param a2
-     */
-    void set(real_type b0, real_type b1, real_type b2, real_type a1, real_type a2);
 
     /**
      * @brief Sets the gain parameters for a lowpass filter.

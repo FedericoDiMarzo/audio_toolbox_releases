@@ -50,6 +50,15 @@ class BaseOscillator : public BaseProcessor<BaseOscillator>
 
     // Getters/Setters // == == == == == == == == == == == == == == == == == == ==
 
+    /**
+     * @brief Set the oscillator frequency. Real-time safe, never throws.
+     *
+     * The value is stored as given (get_frequency() returns it unchanged).
+     * Subclasses must accept any value, including negative frequencies and
+     * frequencies above the sample rate, and wrap the phase accordingly.
+     *
+     * @param frequency Frequency of the oscillator in Hz.
+     */
     virtual inline void set_frequency(real_type frequency) noexcept
     {
         this->frequency = frequency;

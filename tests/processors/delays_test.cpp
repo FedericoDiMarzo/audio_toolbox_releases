@@ -1,126 +1,234 @@
-// #include "audio_toolbox/processors/delays.hpp"
+#include <array>
+#include <cmath>
+#include <memory>
+#include <vector>
 
-// #include "audio_toolbox/processors/oscillators.hpp"
-// #include "audio_toolbox/static/audio_buffer_static.hpp"
-// #include "test_utilities.hpp"
+#include "audio_toolbox/math/lookup_table.hpp"
+#include "audio_toolbox/processors/delay/basic_chorus.hpp"
+#include "audio_toolbox/processors/delay/fractional_delay.hpp"
+#include "audio_toolbox/processors/delay/integer_delay.hpp"
+#include "audio_toolbox/processors/oscillators/wavetable_oscillator.hpp"
+#include "test_utilities.hpp"
 
-// using namespace audio_toolbox;
+using namespace audio_toolbox;
 
-// class DelaysTest : public ::testing::Test
-// {
-//   protected:
-//     void SetUp() override
-//     {
-//         set_random_seed(1);
-//         auto* x = input_buffer.get_write_ptr();
-//         auto* y0 = output_buffers[0].get_write_ptr();
-//         auto* y1 = output_buffers[1].get_write_ptr();
-//         auto* y2 = output_buffers[2].get_write_ptr();
-//         noise_gen.process(x, input_buffer.size());
-//         delay_int.process(x, y0, input_buffer.size());
-//         delay_frac.process(x, y1, input_buffer.size());
-//         mod_delay.process(x, y2, input_buffer.size());
-//     }
+// Delay checks on FractionalDelay (and so on the wet signal of BasicChorus) are
+// left out until #120 (uninitialized delay range) and #123 (off-by-one read)
+// land. The chorus modulation depth is covered by #126.
 
-//     void TearDown() override {}
+namespace
+{
 
-//     static constexpr uint32_t MAX_DLY = 8;
-//     static constexpr uint32_t INT_DLY = 2;
-//     static constexpr real_type FRAC_DLY = 2.999f;
-//     static constexpr uint32_t BUFFER_SIZE = 16;
-//     static constexpr uint32_t SAMPLE_RATE = 16000;
+constexpr uint32_t SAMPLE_RATE = 16000;
+constexpr uint32_t MAX_DELAY = 8;
+constexpr uint32_t BUFFER_SIZE = 32;
 
-//     using Buffer = AudioBufferStatic<BUFFER_SIZE>;
-//     using LFO = LookupOscillator<SAMPLE_RATE, 128>;
+using Buffer = std::array<real_type, BUFFER_SIZE>;
 
-//     IntegerDelay<MAX_DLY> delay_int{ INT_DLY };
-//     FractionalDelay<MAX_DLY> delay_frac{ FRAC_DLY };
-//     ModulatedFractionalDelay<MAX_DLY, LFO> mod_delay{ FRAC_DLY };
-//     Buffer input_buffer;
-//     std::array<Buffer, 3> output_buffers;
-//     WhiteNoiseGen noise_gen;
-// };
+/** @brief Uniform noise in [-1, 1], distinct from zero with probability 1. */
+Buffer make_noise()
+{
+    set_random_seed(1);
+    Buffer x;
+    for (auto& v : x)
+    {
+        v = get_random_real(-1.0f, 1.0f);
+    }
+    return x;
+}
 
-// // IntegerDelay - - - - - - - - - - - - - -
+std::unique_ptr<WavetableOscillator> make_sine_lfo(real_type frequency)
+{
+    LookupTable lut([](real_type x) { return std::sin(x); }, 0.0f, 2.0f * M_PI, 128);
+    return std::make_unique<WavetableOscillator>(std::move(lut), SAMPLE_RATE, frequency);
+}
 
-// TEST_F(DelaysTest, IntegerDelayGetDelay)
-// {
-//     EXPECT_EQ(delay_int.get_delay(), INT_DLY);
-// }
+} // namespace
 
-// TEST_F(DelaysTest, IntegerDelayReset)
-// {
-//     auto* x = input_buffer.get_read_ptr();
-//     delay_int.reset();
-//     for (uint32_t i = 0; i < INT_DLY; i++)
-//     {
-//         real_type y;
-//         delay_int.process_sample(x + i, &y);
-//         EXPECT_NEAR(0.0f, y, 1e-6) << "i = " << i;
-//     }
-// }
+// IntegerDelay - - - - - - - - - - - - - -
 
-// TEST_F(DelaysTest, IntegerDelayRandomize)
-// {
-//     uint32_t rand_min = 1;
-//     uint32_t rand_max = 6;
-//     for (uint32_t i = 0; i < 100; i++)
-//     {
-//         delay_int.set_random_range(rand_min, rand_max);
-//         EXPECT_GE(delay_int.get_delay(), rand_min);
-//         EXPECT_LE(delay_int.get_delay(), rand_max);
-//     }
-// }
+TEST(IntegerDelayTest, DefaultDelayIsMax)
+{
+    IntegerDelay delay(MAX_DELAY);
+    EXPECT_EQ(delay.get_delay(), MAX_DELAY);
+}
 
-// // FractionalDelay - - - - - - - - - - - - - -
+TEST(IntegerDelayTest, SetDelayIsClippedToMax)
+{
+    IntegerDelay delay(MAX_DELAY);
+    delay.set_delay(3);
+    EXPECT_EQ(delay.get_delay(), 3u);
+    delay.set_delay(MAX_DELAY + 10);
+    EXPECT_EQ(delay.get_delay(), MAX_DELAY);
+}
 
-// TEST_F(DelaysTest, FractionalDelayGetDelay)
-// {
-//     EXPECT_NEAR(delay_frac.get_delay(), FRAC_DLY, 1e-6);
-// }
+TEST(IntegerDelayTest, ProcessDelaysInput)
+{
+    const Buffer x = make_noise();
+    for (uint32_t d = 0; d <= MAX_DELAY; d++)
+    {
+        IntegerDelay delay(MAX_DELAY);
+        delay.set_delay(d);
+        Buffer y;
+        delay.process(x.data(), y.data(), BUFFER_SIZE);
+        for (uint32_t i = 0; i < BUFFER_SIZE; i++)
+        {
+            const real_type expected = i >= d ? x[i - d] : 0.0f;
+            EXPECT_NEAR(y[i], expected, 1e-6) << "d = " << d << ", i = " << i;
+        }
+    }
+}
 
-// TEST_F(DelaysTest, FractionalDelayRandomize)
-// {
-//     real_type rand_min = 1.1;
-//     real_type rand_max = 6.6;
-//     for (uint32_t i = 0; i < 100; i++)
-//     {
-//         delay_int.set_random_range(rand_min, rand_max);
-//         EXPECT_GE(delay_int.get_delay(), rand_min);
-//         EXPECT_LE(delay_int.get_delay(), rand_max);
-//     }
-// }
+TEST(IntegerDelayTest, ResetClearsState)
+{
+    const Buffer x = make_noise();
+    constexpr uint32_t d = 3;
+    IntegerDelay delay(MAX_DELAY);
+    delay.set_delay(d);
+    Buffer y;
+    delay.process(x.data(), y.data(), BUFFER_SIZE);
 
-// // ModulatedFractionalDelay - - - - - - - - - - - - - -
+    delay.reset();
+    delay.process(x.data(), y.data(), BUFFER_SIZE);
+    for (uint32_t i = 0; i < d; i++)
+    {
+        EXPECT_NEAR(y[i], 0.0f, 1e-6) << "i = " << i;
+    }
+    for (uint32_t i = d; i < BUFFER_SIZE; i++)
+    {
+        EXPECT_NEAR(y[i], x[i - d], 1e-6) << "i = " << i;
+    }
+}
 
-// TEST_F(DelaysTest, ModulatedFractionalDelayGetDelay)
-// {
-//     EXPECT_NEAR(delay_frac.get_delay(), FRAC_DLY, 1e-6);
-// }
+TEST(IntegerDelayTest, RandomizeStaysInRange)
+{
+    set_random_seed(1);
+    constexpr uint32_t rand_min = 2;
+    constexpr uint32_t rand_max = 6;
+    IntegerDelay delay(MAX_DELAY);
+    delay.set_random_range(rand_min, rand_max);
+    bool changed = false;
+    uint32_t first = 0;
+    for (uint32_t i = 0; i < 100; i++)
+    {
+        delay.randomize();
+        EXPECT_GE(delay.get_delay(), rand_min);
+        EXPECT_LE(delay.get_delay(), rand_max);
+        if (i == 0)
+        {
+            first = delay.get_delay();
+        }
+        changed |= delay.get_delay() != first;
+    }
+    EXPECT_TRUE(changed);
+}
 
-// TEST_F(DelaysTest, ModulatedFractionalDelayProcess)
-// {
-//     real_type frac = FRAC_DLY - std::floor(FRAC_DLY);
-//     auto* x = input_buffer.get_read_ptr();
-//     auto* y = output_buffers[1].get_read_ptr();
-//     EXPECT_NEAR(y[0], 0.0f, 1e-6);
-//     EXPECT_NEAR(y[1], 0.0f, 1e-6);
-//     EXPECT_NEAR(y[2], linear_interpolation(x[0], 0.0f, frac), 1e-6);
-//     for (uint32_t i = 3; i < BUFFER_SIZE; i++)
-//     {
-//         real_type interp = linear_interpolation(x[i - 2], x[i - 3], frac);
-//         EXPECT_NEAR(interp, y[i], 1e-6) << "i = " << i;
-//     }
-// }
+TEST(IntegerDelayTest, RandomRangeIsClippedToMax)
+{
+    IntegerDelay delay(MAX_DELAY);
+    delay.set_random_range(1, MAX_DELAY + 10);
+    for (uint32_t i = 0; i < 100; i++)
+    {
+        delay.randomize();
+        EXPECT_LE(delay.get_delay(), MAX_DELAY);
+    }
+}
 
-// TEST_F(DelaysTest, ModulatedFractionalDelayRandomize)
-// {
-//     real_type rand_min = 1.1;
-//     real_type rand_max = 6.6;
-//     for (uint32_t i = 0; i < 100; i++)
-//     {
-//         delay_int.set_random_range(rand_min, rand_max);
-//         EXPECT_GE(delay_int.get_delay(), rand_min);
-//         EXPECT_LE(delay_int.get_delay(), rand_max);
-//     }
-// }
+// FractionalDelay - - - - - - - - - - - - - -
+
+TEST(FractionalDelayTest, ModulationDepth)
+{
+    FractionalDelay delay(MAX_DELAY, make_sine_lfo(1.0f));
+    EXPECT_NEAR(delay.get_modulation_depth(), 0.0f, 1e-6);
+    delay.set_modulation_depth(0.5f);
+    EXPECT_NEAR(delay.get_modulation_depth(), 0.5f, 1e-6);
+}
+
+TEST(FractionalDelayTest, ModulationFrequencyWithoutLfo)
+{
+    FractionalDelay delay(MAX_DELAY);
+    delay.set_modulation_frequency(5.0f);
+    EXPECT_NEAR(delay.get_modulation_frequency(), 0.0f, 1e-6);
+}
+
+TEST(FractionalDelayTest, SetModulationFrequency)
+{
+    FractionalDelay delay(MAX_DELAY, make_sine_lfo(1.0f));
+    EXPECT_NEAR(delay.get_modulation_frequency(), 1.0f, 1e-6);
+    delay.set_modulation_frequency(5.0f);
+    EXPECT_NEAR(delay.get_modulation_frequency(), 5.0f, 1e-6);
+}
+
+TEST(FractionalDelayTest, ModulationFrequencyIsClippedToNyquist)
+{
+    FractionalDelay delay(MAX_DELAY, make_sine_lfo(1.0f));
+    delay.set_modulation_frequency(SAMPLE_RATE);
+    EXPECT_NEAR(delay.get_modulation_frequency(), SAMPLE_RATE / 2.0f, 1e-3);
+}
+
+TEST(FractionalDelayTest, RandomModulationFrequencyStaysInRange)
+{
+    set_random_seed(1);
+    FractionalDelay delay(MAX_DELAY, make_sine_lfo(1.0f));
+    for (uint32_t i = 0; i < 100; i++)
+    {
+        delay.set_modulation_frequency(0.1f, 0.5f);
+        EXPECT_GE(delay.get_modulation_frequency(), 0.1f);
+        EXPECT_LE(delay.get_modulation_frequency(), 0.5f);
+    }
+}
+
+// BasicChorus - - - - - - - - - - - - - -
+
+TEST(BasicChorusTest, MixIsClipped)
+{
+    auto chorus = BasicChorus::create(SAMPLE_RATE);
+    EXPECT_NEAR(chorus.get_mix(), 1.0f, 1e-6);
+    chorus.set_mix(0.3f);
+    EXPECT_NEAR(chorus.get_mix(), 0.3f, 1e-6);
+    chorus.set_mix(2.0f);
+    EXPECT_NEAR(chorus.get_mix(), 1.0f, 1e-6);
+    chorus.set_mix(-1.0f);
+    EXPECT_NEAR(chorus.get_mix(), 0.0f, 1e-6);
+
+    auto clipped =
+        BasicChorus::create(SAMPLE_RATE, BasicChorus::Preset::SlowLFOModulator, 3, 1024, 0.1f, 0.0f, 300.0f, 1.5f);
+    EXPECT_NEAR(clipped.get_mix(), 1.0f, 1e-6);
+}
+
+TEST(BasicChorusTest, GetDepth)
+{
+    auto chorus = BasicChorus::create(SAMPLE_RATE, BasicChorus::Preset::SlowLFOModulator, 3, 1024, 0.2f);
+    EXPECT_NEAR(chorus.get_depth(), 0.2f, 1e-6);
+    chorus.set_depth(0.5f);
+    EXPECT_NEAR(chorus.get_depth(), 0.5f, 1e-6);
+}
+
+TEST(BasicChorusTest, DryMixPassesInputThrough)
+{
+    const Buffer x = make_noise();
+    auto chorus = BasicChorus::create(SAMPLE_RATE);
+    chorus.set_mix(0.0f);
+    Buffer y;
+    chorus.process(x.data(), y.data(), BUFFER_SIZE);
+    expect_all_near(x.data(), y.data(), BUFFER_SIZE);
+}
+
+TEST(BasicChorusTest, ResetClearsState)
+{
+    const Buffer x = make_noise();
+    auto chorus = BasicChorus::create(SAMPLE_RATE,
+                                      BasicChorus::Preset::SlowLFOModulator,
+                                      3,
+                                      1024,
+                                      0.1f,
+                                      0.0f,
+                                      static_cast<real_type>(MAX_DELAY));
+    Buffer y;
+    chorus.process(x.data(), y.data(), BUFFER_SIZE);
+
+    chorus.reset();
+    const Buffer zeros{};
+    chorus.process(zeros.data(), y.data(), BUFFER_SIZE);
+    expect_all_near(zeros.data(), y.data(), BUFFER_SIZE);
+}

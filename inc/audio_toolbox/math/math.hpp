@@ -109,7 +109,7 @@ real_type compute_mae(const real_type* x, real_type* y, uint32_t n) noexcept;
  * @param gain Linear gain.
  */
 template <typename T>
-void apply_gain(T* x, uint32_t n, real_type gain) noexcept;
+void apply_gain(T* x, uint64_t n, real_type gain) noexcept;
 
 /**
  * @brief Apply a gain to a signal in decibels.
@@ -120,7 +120,7 @@ void apply_gain(T* x, uint32_t n, real_type gain) noexcept;
  * @param gain_db Gain in decibels.
  */
 template <typename T>
-void apply_gain_db(T* x, uint32_t n, real_type gain_db) noexcept;
+void apply_gain_db(T* x, uint64_t n, real_type gain_db) noexcept;
 
 /**
  * @brief Linear interpolation between two values.
@@ -162,6 +162,9 @@ real_type clip(real_type x, real_type min, real_type max) noexcept;
 /**
  * @brief Compute the bin index from a frequency.
  *
+ * Rounds freq * fft_size / sample_rate to the nearest bin and clamps it to
+ * [0, fft_size / 2].
+ *
  * @param freq The frequency.
  * @param sample_rate Sample rate.
  * @param fft_size Length of the FFT.
@@ -172,7 +175,8 @@ uint32_t compute_bin_from_freq(real_type freq, uint32_t sample_rate, uint32_t ff
 /**
  * @brief Compute the gain at a given frequency.
  *
- * @param x Input signal (fft_size / 2 + 1, 2).
+ * @param x Input spectrum (fft_size / 2 + 1, 2), interleaved real and
+ * imaginary parts as produced by FFT::process.
  * @param freq Frequency in Hz.
  * @param sample_rate Sample rate in Hz.
  * @param fft_size Size of the FFT.
@@ -214,6 +218,9 @@ real_type exponential_smoothing(real_type x, real_type y_last, real_type alpha) 
 
 /**
  * @brief Compute the exponential moving average of a signal.
+ *
+ * y[i] = alpha * x[i] + (1 - alpha) * y[i - 1], starting from rest
+ * (y[-1] = 0).
  *
  * @param x Input signal (n).
  * @param y Output signal (n).

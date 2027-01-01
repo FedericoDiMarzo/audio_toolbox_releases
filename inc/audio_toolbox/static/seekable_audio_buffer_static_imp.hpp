@@ -43,7 +43,8 @@ void _SEEKABLE_AUDIO_BUFFER_STATIC_TYPE::reset()
 _SEEKABLE_AUDIO_BUFFER_STATIC_TEMPLATE
 void _SEEKABLE_AUDIO_BUFFER_STATIC_TYPE::update()
 {
-    if (samples_left >= BLOCK_LEN)
+    // Advance only if the next block still fits entirely inside the loop.
+    if (samples_left >= BLOCK_LEN && samples_left - BLOCK_LEN >= BLOCK_LEN)
     {
         seek_ptr += BLOCK_LEN * CHANNELS;
         samples_left -= BLOCK_LEN;
@@ -57,7 +58,10 @@ void _SEEKABLE_AUDIO_BUFFER_STATIC_TYPE::update()
 _SEEKABLE_AUDIO_BUFFER_STATIC_TEMPLATE
 void _SEEKABLE_AUDIO_BUFFER_STATIC_TYPE::copy_block_to(T* output) noexcept
 {
-    std::copy(seek_ptr, seek_ptr + BLOCK_LEN * CHANNELS, output);
+    // Only a loop shorter than one block leaves fewer samples than a block.
+    const uint32_t num_values = std::min(samples_left, BLOCK_LEN) * CHANNELS;
+    std::copy(seek_ptr, seek_ptr + num_values, output);
+    std::fill(output + num_values, output + BLOCK_LEN * CHANNELS, T(0));
 }
 
 } // namespace audio_toolbox

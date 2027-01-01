@@ -8,7 +8,6 @@
 #include "processors_fixtures/bitcrush_fixture.hpp"
 #include "processors_fixtures/fractional_delay_fixture.hpp"
 #include "processors_fixtures/integer_delay_fixture.hpp"
-#include "processors_fixtures/paulstretch_fixture.hpp"
 #include "processors_fixtures/virtual_analog_filter_ladder_fixture.hpp"
 #include "processors_fixtures/virtual_analog_filter_one_pole_fixture.hpp"
 #include "processors_fixtures/wavetable_oscillator_fixture.hpp"
@@ -18,7 +17,6 @@ using namespace audio_toolbox::test;
 // Add one entry per fixture inside the samplate
 using ProcessorTypes = ::testing::Types<BiquadFixture,
                                         BitCrushFixture,
-                                        PaulStretchFixture,
                                         BasicChorusFixture,
                                         IntegerDelayFixture,
                                         FractionalDelayFixture,

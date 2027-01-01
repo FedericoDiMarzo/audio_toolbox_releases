@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 #include "audio_toolbox/core/types.hpp"
@@ -36,6 +37,8 @@ class LookupTable
      * @param arg_min Minimum argument of the function.
      * @param arg_max Maximum argument of the function.
      * @param lut_length Length of the lookup table.
+     * @throws std::invalid_argument If lut_length < 2 or arg_max <= arg_min
+     *         (std::terminate() when AT_NO_EXCEPTIONS is enabled).
      */
     LookupTable(std::function<float(float)> function, real_type arg_min, real_type arg_max, uint32_t lut_length);
 
@@ -43,6 +46,9 @@ class LookupTable
      * @param lut_table Precomputed lookup table.
      * @param arg_min Minimum argument of the function.
      * @param arg_max Maximum argument of the function.
+     * @throws std::invalid_argument If lut_table has fewer than 2 entries or
+     *         arg_max <= arg_min (std::terminate() when AT_NO_EXCEPTIONS is
+     *         enabled).
      */
     LookupTable(std::vector<real_type> lut_table, real_type arg_min, real_type arg_max);
 

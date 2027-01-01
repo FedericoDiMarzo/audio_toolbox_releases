@@ -52,7 +52,7 @@ class AudioBufferStatic
      * @param index Index of the buffer.
      * @return Reference to the buffer at the given index.
      */
-    inline T& operator[](uint32_t index) noexcept;
+    inline T& operator[](uint64_t index) noexcept;
 
     // Begin and end iterators wrap the raw buffer.
     inline T* begin() noexcept;
@@ -93,7 +93,7 @@ class AudioBufferStatic
      *
      * @return Total size of the buffer.
      */
-    inline uint32_t size() const noexcept;
+    inline uint64_t size() const noexcept;
 
     /**
      * @brief Copy the content of the buffer to a raw buffer.
@@ -103,22 +103,26 @@ class AudioBufferStatic
     inline void copy_to(T* output) noexcept;
 
     /**
-     * @brief Copy a channel of a buffer to a mono buffer.
+     * @brief Copy one channel of this buffer into a mono buffer.
+     *
+     * Reads from this buffer and writes into `dst`.
      *
      * @note The len of the mono buffer is not checked for performance reasons.
-     * @param mono_buffer Target buffer. Should have the same len as the source.
-     * @param channel Channel to copy.
+     * @param channel Channel of this buffer to read.
+     * @param dst Target mono buffer. Should have the same len as this buffer.
      */
-    inline void copy_from_channel(AudioBufferStatic<LEN, 1, T>& mono_buffer, uint32_t channel) noexcept;
+    inline void copy_channel_to(uint32_t channel, AudioBufferStatic<LEN, 1, T>& dst) noexcept;
 
     /**
-     * @brief Copy a mono buffer to a specific channel.
+     * @brief Overwrite one channel of this buffer with a mono buffer.
+     *
+     * Reads from `src` and writes into this buffer.
      *
      * @note The len of the mono buffer is not checked for performance reasons.
-     * @param mono_buffer Source buffer. Should have the same len as the target.
-     * @param channel Channel to copy to.
+     * @param channel Channel of this buffer to write.
+     * @param src Source mono buffer. Should have the same len as this buffer.
      */
-    inline void copy_to_channel(AudioBufferStatic<LEN, 1, T>& mono_buffer, uint32_t channel) noexcept;
+    inline void copy_channel_from(uint32_t channel, AudioBufferStatic<LEN, 1, T>& src) noexcept;
 
     /**
      * @brief Interleave multiple buffers into one.
