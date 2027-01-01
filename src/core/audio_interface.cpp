@@ -117,7 +117,7 @@ _open_audio_file(std::string& filename, ma_decoder& decoder, uint32_t n_channels
     return config;
 }
 
-uint32_t _read_audio_with_decoder(ma_decoder& decoder, real_type* buffer, uint32_t max_len)
+uint64_t _read_audio_with_decoder(ma_decoder& decoder, real_type* buffer, uint64_t max_len)
 {
     std::string error_msg = "Audio file read failed";
 
@@ -127,24 +127,28 @@ uint32_t _read_audio_with_decoder(ma_decoder& decoder, real_type* buffer, uint32
     if (rs != MA_SUCCESS)
         AT_THROW_M(std::runtime_error, error_msg);
 
-    return static_cast<uint32_t>(frames_read);
+    return frames_read;
 }
 
-uint32_t
-read_audio_file(std::string filename, real_type* buffer, uint32_t max_len, uint32_t n_channels, uint32_t sample_rate)
+uint32_t audio_toolbox::read_audio_file(std::string filename,
+                                        real_type* buffer,
+                                        uint32_t max_len,
+                                        uint32_t n_channels,
+                                        uint32_t sample_rate)
 {
     // Initialization
     ma_decoder decoder;
     _open_audio_file(filename, decoder, n_channels, sample_rate);
 
     // Reading the audio file
-    uint32_t frames_read = _read_audio_with_decoder(decoder, buffer, max_len);
+    // At most max_len frames are read, so the count fits in a uint32_t.
+    uint32_t frames_read = static_cast<uint32_t>(_read_audio_with_decoder(decoder, buffer, max_len));
     ma_decoder_uninit(&decoder);
 
     return frames_read;
 }
 
-AudioBuffer read_audio_file(std::string filename, uint32_t n_channels, uint32_t sample_rate)
+AudioBuffer audio_toolbox::read_audio_file(std::string filename, uint32_t n_channels, uint32_t sample_rate)
 {
     std::string error_msg = "Audio file read failed";
 
@@ -159,7 +163,7 @@ AudioBuffer read_audio_file(std::string filename, uint32_t n_channels, uint32_t 
 
 
     // Creating the buffer
-    AudioBuffer buffer(static_cast<uint32_t>(num_samples), n_channels);
+    AudioBuffer buffer(num_samples, n_channels);
 
     // Reading the audio file
     _read_audio_with_decoder(decoder, buffer.get_write_ptr(), buffer.get_num_samples());
@@ -168,11 +172,11 @@ AudioBuffer read_audio_file(std::string filename, uint32_t n_channels, uint32_t 
     return buffer;
 }
 
-void write_audio_file(std::string filename,
-                      const real_type* buffer,
-                      uint32_t n_samples,
-                      uint32_t n_channels,
-                      uint32_t sample_rate)
+void audio_toolbox::write_audio_file(std::string filename,
+                                     const real_type* buffer,
+                                     uint32_t n_samples,
+                                     uint32_t n_channels,
+                                     uint32_t sample_rate)
 {
     std::string error_msg = "Audio file write failed";
 

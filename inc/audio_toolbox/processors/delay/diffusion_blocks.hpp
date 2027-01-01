@@ -6,24 +6,22 @@
  * https://github.com/Signalsmith-Audio/reverb-example-code
  */
 
-#include <array>
 #include <cstdint>
 #include <memory>
+#include <span>
+#include <vector>
 
 #include "audio_toolbox/core/types.hpp"
-#include "audio_toolbox/math/math.hpp"
-#include "audio_toolbox/math/matrix.hpp"
-#include "audio_toolbox/math/random.hpp"
 #include "audio_toolbox/processors/base_processor.hpp"
 #include "audio_toolbox/processors/delay/fractional_delay.hpp"
 #include "audio_toolbox/static/macros.hpp"
-#include "audio_toolbox/static/templates_utilities.hpp"
 
 namespace audio_toolbox
 {
 
 /**
- * @brief Combines a multichannel delay and mixer into a diffusion block.
+ * @brief Multichannel delay stage of a diffusion block: each channel goes
+ * through its own randomized fractional delay line.
  */
 class DiffusionStep : public BaseProcessor<DiffusionStep>
 {
@@ -33,15 +31,16 @@ class DiffusionStep : public BaseProcessor<DiffusionStep>
     AT_DISABLE_COPY_AND_MOVE_M(DiffusionStep);
 
     /**
-     * @param delay_lines A list of fractional delay lines. The number of delay
-     * lines determines the number of input and output channels.
+     * @param delay_lines Fractional delay lines, moved into the step. The
+     * number of delay lines determines the number of input and output channels.
+     * Each delay line can only delay up to the delay it was constructed with.
      * @param min_delay Minimum delay in samples for randomization.
      * @param max_delay Maximum delay in samples for randomization.
      */
-    DiffusionStep(std::initializer_list<std::unique_ptr<FractionalDelay>> delay_lines,
+    DiffusionStep(std::span<std::unique_ptr<FractionalDelay>> delay_lines,
                   real_type min_delay = 0.0f,
                   real_type max_delay = 300.0f)
-        : BaseProcessor(delay_lines.size(), delay_lines.size())
+        : BaseProcessor(static_cast<uint32_t>(delay_lines.size()), static_cast<uint32_t>(delay_lines.size()))
     {
         for (auto& dl : delay_lines)
         {
@@ -69,5 +68,3 @@ class DiffusionStep : public BaseProcessor<DiffusionStep>
 };
 
 } // namespace audio_toolbox
-
-#include "audio_toolbox/processors/diffusion_blocks_imp.hpp"

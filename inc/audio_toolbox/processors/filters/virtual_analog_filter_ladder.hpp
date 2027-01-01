@@ -70,6 +70,8 @@ class VirtualAnalogFilterLadder : public BaseFilter
 
     void set_frequency(real_type cutoff_freq) noexcept override;
 
+    void set_sample_rate(uint32_t sample_rate) noexcept override;
+
     real_type filter_sample(real_type input) noexcept override;
 };
 

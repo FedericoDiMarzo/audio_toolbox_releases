@@ -1,5 +1,8 @@
 #include "audio_toolbox/processors/spectral/stft.hpp"
 
+#include <algorithm>
+#include <cstring>
+
 using namespace audio_toolbox;
 
 STFT::STFT(uint32_t win_size, uint32_t fft_size, WindowType window_type)
@@ -47,10 +50,13 @@ void STFT::process(const real_type* input, real_type* output) noexcept
     std::copy(input, input + get_hopsize(), stft_buffer_p + get_hopsize());
 
     // Applying the window
-    for (uint32_t i = 0; i < window.get_num_samples(); i++)
+    for (uint64_t i = 0; i < window.get_num_samples(); i++)
     {
         process_buffer_p[i] = stft_buffer_p[i] * window[i];
     }
+
+    // Zero padding: the in-place FFT of the previous frame left its spectrum here
+    std::fill(process_buffer_p + window.get_num_samples(), process_buffer_p + get_fft_size(), real_type{ 0 });
 
     // Applying the FFT
     fft.process(process_buffer_p, process_buffer_p);
@@ -68,7 +74,7 @@ void STFT::process_inverse(const real_type* input, real_type* output) noexcept
     fft.process_inverse(input, process_buffer_p);
 
     // Applying the window
-    for (uint32_t i = 0; i < window.get_num_samples(); i++)
+    for (uint64_t i = 0; i < window.get_num_samples(); i++)
     {
         process_buffer_p[i] *= window[i];
     }

@@ -6,12 +6,39 @@
 
 using namespace audio_toolbox;
 
+namespace
+{
+/** @brief True for the messages that carry a single data byte. */
+bool has_one_data_byte(const MidiToken& message)
+{
+    return message.type == MidiStatusType::ChannelPressure || message.type == MidiStatusType::ProgramChange ||
+           (message.type == MidiStatusType::SystemCommon &&
+            (message.sc_type == SystemCommonType::MTCQuarterFrame || message.sc_type == SystemCommonType::SongSelect));
+}
+} // namespace
+
 bool MidiParser::parse(uint8_t byte, MidiToken* event_out)
 {
+    // System real-time bytes may appear anywhere, even inside another message: emit them on their own and leave the
+    // state of the message in progress untouched.
+    if ((byte & SYSTEM_REAL_TIME_STATUS_MASK) == SYSTEM_REAL_TIME_STATUS_MASK)
+    {
+        if (event_out != nullptr)
+        {
+            MidiToken real_time{};
+            real_time.type = MidiStatusType::SystemRealTime;
+            real_time.channel = 0;
+            real_time.sc_type = SystemCommonType::SystemCommonLast;
+            real_time.srt_type = static_cast<SystemRealTimeType>(byte & SYSTEM_REAL_TIME_MASK);
+            *event_out = real_time;
+        }
+        return true;
+    }
+
     // reset parser when status byte is received
     bool did_parse = false;
 
-    if ((byte & kStatusByteMask) && pstate_ != ParserSysEx)
+    if ((byte & STATUS_BYTE_MASK) && pstate_ != ParserSysEx)
     {
         pstate_ = ParserEmpty;
     }
@@ -19,13 +46,12 @@ bool MidiParser::parse(uint8_t byte, MidiToken* event_out)
     {
         case ParserEmpty:
             // check byte for valid Status Byte
-            if (byte & kStatusByteMask)
+            if (byte & STATUS_BYTE_MASK)
             {
                 // Get MessageType, and Channel
-                incoming_message_.channel = byte & kChannelMask;
-                incoming_message_.type = static_cast<MidiStatusType>((byte & kMessageMask) >> 4);
-                if ((byte & 0xF8) == 0xF8)
-                    incoming_message_.type = MidiStatusType::SystemRealTime;
+                incoming_message_.channel = byte & CHANNEL_MASK;
+                incoming_message_.type = static_cast<MidiStatusType>((byte & MESSAGE_MASK) >> 4);
+                incoming_message_.sc_type = SystemCommonType::SystemCommonLast;
 
                 // Validate, and move on.
                 if (incoming_message_.type < MidiStatusType::MessageLast)
@@ -34,6 +60,8 @@ bool MidiParser::parse(uint8_t byte, MidiToken* event_out)
 
                     if (incoming_message_.type == MidiStatusType::SystemCommon)
                     {
+                        // System common messages cancel running status
+                        running_status_ = MidiStatusType::MessageLast;
                         incoming_message_.channel = 0;
                         incoming_message_.sc_type = static_cast<SystemCommonType>(byte & 0x07);
                         // sysex
@@ -53,18 +81,6 @@ bool MidiParser::parse(uint8_t byte, MidiToken* event_out)
                             did_parse = true;
                         }
                     }
-                    else if (incoming_message_.type == MidiStatusType::SystemRealTime)
-                    {
-                        incoming_message_.srt_type = static_cast<SystemRealTimeType>(byte & kSystemRealTimeMask);
-
-                        // short circuit to start
-                        pstate_ = ParserEmpty;
-                        if (event_out != nullptr)
-                        {
-                            *event_out = incoming_message_;
-                        }
-                        did_parse = true;
-                    }
                     else // Channel Voice or Channel Mode
                     {
                         running_status_ = incoming_message_.type;
@@ -72,17 +88,13 @@ bool MidiParser::parse(uint8_t byte, MidiToken* event_out)
                 }
                 // Else we'll keep waiting for a valid incoming status byte
             }
-            else
+            else if (running_status_ != MidiStatusType::MessageLast)
             {
                 // Handle as running status
                 incoming_message_.type = running_status_;
-                incoming_message_.data[0] = byte & kDataByteMask;
-                // check for single byte running status, really this only
-                // applies to channel pressure though
-                if (running_status_ == MidiStatusType::ChannelPressure ||
-                    running_status_ == MidiStatusType::ProgramChange ||
-                    incoming_message_.sc_type == SystemCommonType::MTCQuarterFrame ||
-                    incoming_message_.sc_type == SystemCommonType::SongSelect)
+                incoming_message_.data[0] = byte & DATA_BYTE_MASK;
+                // check for single byte running status
+                if (has_one_data_byte(incoming_message_))
                 {
                     // Send the single byte update
                     pstate_ = ParserEmpty;
@@ -97,15 +109,13 @@ bool MidiParser::parse(uint8_t byte, MidiToken* event_out)
                     pstate_ = ParserHasData0; // we need to get the 2nd byte yet.
                 }
             }
+            // Else it is a data byte without running status: ignore it
             break;
         case ParserHasStatus:
-            if ((byte & kStatusByteMask) == 0)
+            if ((byte & STATUS_BYTE_MASK) == 0)
             {
-                incoming_message_.data[0] = byte & kDataByteMask;
-                if (running_status_ == MidiStatusType::ChannelPressure ||
-                    running_status_ == MidiStatusType::ProgramChange ||
-                    incoming_message_.sc_type == SystemCommonType::MTCQuarterFrame ||
-                    incoming_message_.sc_type == SystemCommonType::SongSelect)
+                incoming_message_.data[0] = byte & DATA_BYTE_MASK;
+                if (has_one_data_byte(incoming_message_))
                 {
                     // these are just one data byte, so we short circuit back to
                     // start
@@ -136,9 +146,9 @@ bool MidiParser::parse(uint8_t byte, MidiToken* event_out)
             }
             break;
         case ParserHasData0:
-            if ((byte & kStatusByteMask) == 0)
+            if ((byte & STATUS_BYTE_MASK) == 0)
             {
-                incoming_message_.data[1] = byte & kDataByteMask;
+                incoming_message_.data[1] = byte & DATA_BYTE_MASK;
 
                 // velocity 0 NoteOns are NoteOffs
                 if (running_status_ == MidiStatusType::NoteOn && incoming_message_.data[1] == 0)
@@ -191,5 +201,8 @@ bool MidiParser::parse(uint8_t byte, MidiToken* event_out)
 void MidiParser::reset()
 {
     pstate_ = ParserEmpty;
+    incoming_message_ = MidiToken{};
     incoming_message_.type = MidiStatusType::MessageLast;
+    incoming_message_.sc_type = SystemCommonType::SystemCommonLast;
+    running_status_ = MidiStatusType::MessageLast;
 }

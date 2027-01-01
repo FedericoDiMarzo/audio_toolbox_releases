@@ -53,12 +53,12 @@ real_type audio_toolbox::compute_pow(real_type x, real_type y) noexcept
 #else
 real_type audio_toolbox::compute_sin(real_type x) noexcept
 {
-    return fast_sin(x);
+    return fast_sinfull(x);
 }
 
 real_type audio_toolbox::compute_cos(real_type x) noexcept
 {
-    return fast_cos(x);
+    return fast_cosfull(x);
 }
 
 real_type audio_toolbox::compute_tan(real_type x) noexcept
@@ -185,8 +185,9 @@ real_type audio_toolbox::clip(real_type x, real_type min, real_type max) noexcep
 
 uint32_t audio_toolbox::compute_bin_from_freq(real_type freq, uint32_t sample_rate, uint32_t fft_size) noexcept
 {
-    uint32_t n_freqs = fft_size / 2 + 1;
-    return static_cast<uint32_t>(2 * freq * n_freqs / sample_rate);
+    const uint32_t nyquist_bin = fft_size / 2;
+    const real_type bin = std::round(freq * fft_size / sample_rate);
+    return static_cast<uint32_t>(clip(bin, 0.0f, static_cast<real_type>(nyquist_bin)));
 }
 
 real_type audio_toolbox::compute_gain_at_freq(const real_type* x,
@@ -195,7 +196,9 @@ real_type audio_toolbox::compute_gain_at_freq(const real_type* x,
                                               uint32_t fft_size) noexcept
 {
     auto bin = compute_bin_from_freq(freq, sample_rate, fft_size);
-    return compute_sqrt(x[bin] * x[bin] + x[2 * bin] * x[2 * bin]);
+    const real_type re = x[2 * bin];
+    const real_type im = x[2 * bin + 1];
+    return compute_sqrt(re * re + im * im);
 }
 
 real_type
@@ -216,10 +219,12 @@ real_type audio_toolbox::exponential_smoothing(real_type x, real_type y_last, re
 
 void audio_toolbox::compute_ema(const real_type* x, real_type* y, uint32_t n, real_type alpha) noexcept
 {
-    y[0] = 0.0f;
+    if (n == 0)
+        return;
+    y[0] = exponential_smoothing(x[0], 0.0f, alpha);
     for (uint32_t i = 1; i < n; i++)
     {
-        y[i] = exponential_smoothing(x[i], alpha, y[i - 1]);
+        y[i] = exponential_smoothing(x[i], y[i - 1], alpha);
     }
 }
 

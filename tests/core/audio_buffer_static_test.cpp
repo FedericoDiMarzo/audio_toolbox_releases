@@ -2,6 +2,10 @@
 
 #include "test_utilities.hpp"
 
+#include <type_traits>
+#include <utility>
+#include <vector>
+
 using namespace audio_toolbox;
 
 const uint32_t BUFF_LEN = 256;
@@ -23,6 +27,9 @@ class AudioBufferStaticTest : public ::testing::Test
     AudioBufferStatic<BUFF_LEN, 1, std::complex<real_type>> mono_cpx_buff;
     AudioBufferStatic<BUFF_LEN, 2, std::complex<real_type>> stereo_cpx_buff;
 };
+
+// size() is 64-bit so that LEN * CHANNELS does not wrap around in 32 bits.
+static_assert(std::is_same_v<decltype(std::declval<const AudioBufferStatic<8, 2>&>().size()), uint64_t>);
 
 TEST_F(AudioBufferStaticTest, ConstructorMono)
 {
@@ -71,25 +78,38 @@ TEST_F(AudioBufferStaticTest, CopyTo)
     expect_all_near(copy.data(), mono_real_buff.get_read_ptr(), BUFF_LEN, 1e-6);
 }
 
-TEST_F(AudioBufferStaticTest, CopyFromChannel)
+TEST_F(AudioBufferStaticTest, CopyChannelToWritesIntoDst)
 {
-    unsigned int channel = 0;
-    AudioBufferStatic<BUFF_LEN, 1, real_type> channel_copy;
-    stereo_real_buff.copy_from_channel(channel_copy, channel);
-    for (unsigned int i = 0; i < BUFF_LEN; i++)
+    const uint32_t channel = 1;
+    const auto stereo_before =
+        std::vector<real_type>(stereo_real_buff.get_read_ptr(), stereo_real_buff.get_read_ptr() + 2 * BUFF_LEN);
+    AudioBufferStatic<BUFF_LEN, 1, real_type> dst;
+    dst.clear();
+    stereo_real_buff.copy_channel_to(channel, dst);
+    for (uint32_t i = 0; i < BUFF_LEN; i++)
     {
-        EXPECT_EQ(channel_copy.get_read_ptr()[i], stereo_real_buff.get_read_ptr()[2 * i + channel]);
+        EXPECT_EQ(dst.get_read_ptr()[i], stereo_before[2 * i + channel]);
     }
+    // The source buffer is left untouched.
+    expect_all_near(stereo_before.data(), stereo_real_buff.get_read_ptr(), 2 * BUFF_LEN, 0.0f);
 }
 
-TEST_F(AudioBufferStaticTest, CopyToChannel)
+TEST_F(AudioBufferStaticTest, CopyChannelFromWritesIntoThis)
 {
-    unsigned int channel = 0;
-    stereo_real_buff.copy_to_channel(mono_real_buff, channel);
-    for (unsigned int i = 0; i < BUFF_LEN; i++)
+    const uint32_t channel = 1;
+    const auto stereo_before =
+        std::vector<real_type>(stereo_real_buff.get_read_ptr(), stereo_real_buff.get_read_ptr() + 2 * BUFF_LEN);
+    const auto mono_before =
+        std::vector<real_type>(mono_real_buff.get_read_ptr(), mono_real_buff.get_read_ptr() + BUFF_LEN);
+    stereo_real_buff.copy_channel_from(channel, mono_real_buff);
+    for (uint32_t i = 0; i < BUFF_LEN; i++)
     {
-        EXPECT_EQ(mono_real_buff.get_read_ptr()[i], stereo_real_buff.get_read_ptr()[2 * i + channel]);
+        EXPECT_EQ(stereo_real_buff.get_read_ptr()[2 * i + channel], mono_before[i]);
+        // The other channel is left untouched.
+        EXPECT_EQ(stereo_real_buff.get_read_ptr()[2 * i], stereo_before[2 * i]);
     }
+    // The source buffer is left untouched.
+    expect_all_near(mono_before.data(), mono_real_buff.get_read_ptr(), BUFF_LEN, 0.0f);
 }
 
 TEST_F(AudioBufferStaticTest, InterleaveFrom)

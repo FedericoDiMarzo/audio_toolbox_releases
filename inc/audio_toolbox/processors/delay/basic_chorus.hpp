@@ -34,7 +34,7 @@ class BasicChorus : public BaseProcessor<BasicChorus>
 
     /**
      * @param delay_lines A list of delay lines. The delay range for each delay line is set to [min_delay, max_delay].
-     * @param depth Modulation depth. This controls how much the delay is modulated by the LFOs.
+     * @param depth Modulation depth in [0, 1], as a fraction of each delay line's delay. See set_depth.
      * @param mix Mix ratio in [0, 1].
      */
     BasicChorus(std::span<std::unique_ptr<FractionalDelay>> delay_lines, real_type depth = 0.1f, real_type mix = 1.0f);
@@ -57,7 +57,7 @@ class BasicChorus : public BaseProcessor<BasicChorus>
      * @param num_delay_lines Number of delay lines to create. Each delay line will have the same configuration based on
      * the preset.
      * @param lut_length Length of the lookup table for the LFOs.
-     * @param depth Modulation depth. This controls how much the delay is modulated by the LFOs.
+     * @param depth Modulation depth in [0, 1], as a fraction of each delay line's delay. See set_depth.
      * @param min_delay Minimum delay in fractional samples for the randomized delay range of each delay line.
      * @param max_delay Maximum delay in fractional samples for the randomized delay range of each delay line.
      * @param mix Mix ratio in [0, 1].
@@ -79,12 +79,19 @@ class BasicChorus : public BaseProcessor<BasicChorus>
         return depth;
     }
 
+    /**
+     * @brief Set the modulation depth as a fraction of each delay line's delay. Each LFO then
+     * sweeps its delay line in [delay * (1 - depth), delay * (1 + depth)], so each delay line needs
+     * room for twice its delay (create() takes care of this).
+     *
+     * @param depth Modulation depth in [0, 1].
+     */
     inline void set_depth(real_type depth) noexcept
     {
-        this->depth = depth;
+        this->depth = clip(depth, 0.0f, 1.0f);
         for (auto& dl : delay_lines)
         {
-            dl->set_modulation_depth(depth * dl->get_modulation_depth());
+            dl->set_modulation_depth(this->depth * dl->get_delay());
         }
     }
 
@@ -119,6 +126,7 @@ class BasicChorus : public BaseProcessor<BasicChorus>
         {
             dl->randomize();
         }
+        set_depth(depth); // The delays changed, so rescale the modulation depths.
     }
 
     inline void reset() noexcept

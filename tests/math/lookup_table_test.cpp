@@ -46,3 +46,27 @@ TEST_F(LookupTableTest, GetInterpolatedValue)
     real_type y = lookup_table(5.4f);
     EXPECT_FLOAT_EQ(y, 5.4f);
 }
+
+TEST(LookupTableValidationTest, RejectsTooShortTable)
+{
+    auto identity = [](float x)
+    {
+        return x;
+    };
+    EXPECT_THROW(LookupTable(identity, 0.0f, 1.0f, 0), std::invalid_argument);
+    EXPECT_THROW(LookupTable(identity, 0.0f, 1.0f, 1), std::invalid_argument);
+    EXPECT_THROW(LookupTable(std::vector<real_type>{}, 0.0f, 1.0f), std::invalid_argument);
+    EXPECT_THROW(LookupTable(std::vector<real_type>{ 1.0f }, 0.0f, 1.0f), std::invalid_argument);
+    EXPECT_NO_THROW(LookupTable(identity, 0.0f, 1.0f, 2));
+}
+
+TEST(LookupTableValidationTest, RejectsEmptyArgumentRange)
+{
+    auto identity = [](float x)
+    {
+        return x;
+    };
+    EXPECT_THROW(LookupTable(identity, 1.0f, 1.0f, 8), std::invalid_argument);
+    EXPECT_THROW(LookupTable(identity, 1.0f, 0.0f, 8), std::invalid_argument);
+    EXPECT_THROW(LookupTable(std::vector<real_type>(8), 1.0f, 0.0f), std::invalid_argument);
+}

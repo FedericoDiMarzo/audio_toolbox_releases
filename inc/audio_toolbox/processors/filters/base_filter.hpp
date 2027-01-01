@@ -66,6 +66,12 @@ class BaseFilter : public BaseProcessor<BaseFilter>
 
     // Getters/Setters // == == == == == == == == == == == == == == == == == == ==
 
+    /**
+     * @brief Sets the cutoff frequency. Subclasses overriding this must call
+     * BaseFilter::set_frequency to keep get_frequency() in sync.
+     *
+     * @param frequency Frequency of the filter in Hz.
+     */
     virtual inline void set_frequency(real_type frequency) noexcept
     {
         this->frequency = frequency;
@@ -86,9 +92,16 @@ class BaseFilter : public BaseProcessor<BaseFilter>
         return resonance;
     }
 
-    inline void set_sample_rate(uint32_t sample_rate) noexcept
+    /**
+     * @brief Sets the sample rate, recomputes the coefficients for the current
+     * frequency and resets the filter state.
+     *
+     * @param sample_rate Sample rate of the audio system in Hz.
+     */
+    virtual inline void set_sample_rate(uint32_t sample_rate) noexcept
     {
         this->sample_rate = sample_rate;
+        set_frequency(frequency);
         reset();
     }
 

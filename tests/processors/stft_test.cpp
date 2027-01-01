@@ -74,3 +74,59 @@ TEST_F(STFTTest, TestSTFTInversion)
     }
     expect_all_near(x, y + HOPSIZE, input_stft.get_num_samples() - 4 * HOPSIZE, eps);
 }
+
+TEST_F(STFTTest, TestFFTWithExternalScratch)
+{
+    AudioBuffer work{ fft.get_work_size() };
+    AudioBuffer spec_ref{ 2 * N_FREQS };
+    AudioBuffer roundtrip{ FFT_SIZE };
+    const FFT& shared = fft;
+
+    fft.process(input.get_read_ptr(), spec_ref.get_write_ptr());
+    shared.process(input.get_read_ptr(), output.get_write_ptr(), work.get_write_ptr());
+    expect_all_near(spec_ref.get_read_ptr(), output.get_read_ptr(), 2 * N_FREQS, 0.0f);
+
+    shared.process_inverse(output.get_read_ptr(), roundtrip.get_write_ptr(), work.get_write_ptr());
+    expect_all_near(input.get_read_ptr(), roundtrip.get_read_ptr(), FFT_SIZE, eps);
+}
+
+TEST_F(STFTTest, TestSTFTZeroPadding)
+{
+    // With WIN_SIZE < FFT_SIZE, each frame must be the FFT of the windowed
+    // frame zero-padded to FFT_SIZE, independent of the previous frames.
+    static_assert(WIN_SIZE < FFT_SIZE);
+    AudioBuffer padded{ FFT_SIZE };
+    AudioBuffer frame{ WIN_SIZE };
+    AudioBuffer expected{ 2 * N_FREQS };
+    const real_type* window = stft.get_window_write_ptr();
+    const real_type* x_p = input_stft.get_read_ptr();
+    FFT reference_fft{ FFT_SIZE };
+
+    for (unsigned int i = 0; i < N_FRAMES; i++)
+    {
+        // Sliding analysis frame: previous hop followed by the new one
+        std::copy(frame.get_read_ptr() + HOPSIZE, frame.get_read_ptr() + WIN_SIZE, frame.get_write_ptr());
+        std::copy(x_p, x_p + HOPSIZE, frame.get_write_ptr() + HOPSIZE);
+
+        padded.clear();
+        for (unsigned int n = 0; n < WIN_SIZE; n++)
+        {
+            padded[n] = frame[n] * window[n];
+        }
+        reference_fft.process(padded.get_read_ptr(), expected.get_write_ptr());
+
+        stft.process(x_p, output.get_write_ptr());
+        expect_all_near(expected.get_read_ptr(), output.get_read_ptr(), 2 * N_FREQS, eps);
+        x_p += HOPSIZE;
+    }
+}
+
+TEST(FFTSizeTest, RejectsUnsupportedSizes)
+{
+    EXPECT_THROW(FFT(0), std::invalid_argument);
+    EXPECT_THROW(FFT(4), std::invalid_argument);
+    EXPECT_THROW(FFT(16), std::invalid_argument);
+    EXPECT_THROW(FFT(48), std::invalid_argument);
+    EXPECT_NO_THROW(FFT(32));
+    EXPECT_THROW(STFT(16, 16), std::invalid_argument);
+}

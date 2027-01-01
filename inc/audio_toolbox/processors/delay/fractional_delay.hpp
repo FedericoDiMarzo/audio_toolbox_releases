@@ -61,6 +61,14 @@ class FractionalDelay : public BaseProcessor<FractionalDelay>
         this->delay = clip(delay, delay_rand_min, delay_rand_max);
     }
 
+    /**
+     * @return The fractional delay in samples, without the LFO modulation.
+     */
+    inline real_type get_delay() const noexcept
+    {
+        return delay;
+    }
+
     inline real_type get_modulation_depth() const noexcept
     {
         return modulation_depth;
@@ -89,13 +97,22 @@ class FractionalDelay : public BaseProcessor<FractionalDelay>
         return delay_line.get_buffer();
     }
 
-    inline WavetableOscillator& get_lfo() const noexcept
+    /**
+     * @brief Get the modulation LFO.
+     *
+     * @return WavetableOscillator* The LFO, or nullptr if the delay is not modulated.
+     */
+    inline WavetableOscillator* get_lfo() const noexcept
     {
-        return *lfo;
+        return lfo.get();
     }
 
     // Processing // == == == == == == == == == == == == == == == == == == == ==
 
+    /**
+     * @brief Process one sample. The modulated delay is clamped to
+     * [0, max delay], where the max delay is set at construction.
+     */
     real_type process_mono_sample(real_type input) noexcept;
 
     inline void reset() noexcept
@@ -114,7 +131,10 @@ class FractionalDelay : public BaseProcessor<FractionalDelay>
     void randomize() noexcept
     {
         set_delay(get_random_real(delay_rand_min, delay_rand_max));
-        lfo->randomize();
+        if (lfo)
+        {
+            lfo->randomize();
+        }
     }
 };
 

@@ -7,6 +7,9 @@
 
 using namespace audio_toolbox;
 
+namespace
+{
+
 /*
   More infors about these formulas can be found at:
   https://www.w3.org/TR/audio-eq-cookbook
@@ -27,14 +30,18 @@ real_type compute_alpha(real_type omega, real_type q)
     return compute_sin(omega) / (2 * q);
 }
 
+} // namespace
+
 audio_toolbox::Biquad::Biquad(real_type b0, real_type b1, real_type b2, real_type a1, real_type a2)
 {
     set(b0, b1, b2, a1, a2);
+    reset();
 }
 
 audio_toolbox::Biquad::Biquad(real_type b0, real_type b1, real_type b2, real_type a0, real_type a1, real_type a2)
 {
     set(b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0);
+    reset();
 }
 
 audio_toolbox::Biquad::Biquad(BiquadFilterType type,
@@ -42,6 +49,16 @@ audio_toolbox::Biquad::Biquad(BiquadFilterType type,
                               real_type frequency,
                               real_type q,
                               real_type gain_db)
+{
+    design(type, sample_rate, frequency, q, gain_db);
+    reset();
+}
+
+void audio_toolbox::Biquad::design(BiquadFilterType type,
+                                   uint32_t sample_rate,
+                                   real_type frequency,
+                                   real_type q,
+                                   real_type gain_db)
 {
     real_type A = compute_A(gain_db);
     real_type omega = compute_omega(frequency, sample_rate);
@@ -94,6 +111,10 @@ void audio_toolbox::Biquad::set(real_type b0, real_type b1, real_type b2, real_t
     B[2] = b2;
     A[0] = a1;
     A[1] = a2;
+}
+
+void audio_toolbox::Biquad::reset() noexcept
+{
     wz[0] = 0;
     wz[1] = 0;
 }

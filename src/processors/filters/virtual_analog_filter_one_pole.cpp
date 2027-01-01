@@ -44,6 +44,7 @@ VirtualAnalogFilter1P::VirtualAnalogFilter1P(uint32_t sample_rate, real_type fre
 
 void VirtualAnalogFilter1P::set_frequency(real_type cutoff_freq) noexcept
 {
+    BaseFilter::set_frequency(cutoff_freq);
     g = compute_tan(M_PI * cutoff_freq / get_sample_rate());
     G = g / (1.0f + g);
 }

@@ -137,6 +137,52 @@ TEST_F(MathTest, ComputeBinFromFreq)
     EXPECT_EQ(bin, N_FREQS / 2);
 }
 
+TEST_F(MathTest, ComputeBinFromFreqValues)
+{
+    // N_FFT = 64 at 16 kHz: bins are 250 Hz apart, Nyquist is bin 32.
+    EXPECT_EQ(compute_bin_from_freq(0.0f, SAMPLE_RATE, N_FFT), 0u);
+    EXPECT_EQ(compute_bin_from_freq(250.0f, SAMPLE_RATE, N_FFT), 1u);
+    EXPECT_EQ(compute_bin_from_freq(700.0f, SAMPLE_RATE, N_FFT), 3u); // 2.8 rounds to 3
+    EXPECT_EQ(compute_bin_from_freq(7750.0f, SAMPLE_RATE, N_FFT), 31u);
+    EXPECT_EQ(compute_bin_from_freq(8000.0f, SAMPLE_RATE, N_FFT), 32u);
+    EXPECT_EQ(compute_bin_from_freq(10000.0f, SAMPLE_RATE, N_FFT), 32u); // clamped to Nyquist
+    EXPECT_EQ(compute_bin_from_freq(12000.0f, 48000, 1024), 256u);
+}
+
+TEST_F(MathTest, ComputeGainAtFreqInterleaved)
+{
+#if AT_ENABLE_APPROX_MATH == 1
+    // compute_sqrt uses fast_sqrt, accurate to about 1e-3 relative
+    const real_type tol = 5e-3f;
+#else
+    const real_type tol = 1e-6f;
+#endif
+    std::vector<real_type> x(2 * N_FREQS, 0.0f);
+    x[0] = -2.0f;        // DC real
+    x[2 * 4] = 3.0f;     // bin 4 (1000 Hz) real
+    x[2 * 4 + 1] = 4.0f; // bin 4 imag
+    x[2 * 32] = 0.5f;    // Nyquist real
+    EXPECT_NEAR(compute_gain_at_freq(x.data(), 0.0f, SAMPLE_RATE, N_FFT), 2.0f, tol);
+    EXPECT_NEAR(compute_gain_at_freq(x.data(), 1000.0f, SAMPLE_RATE, N_FFT), 5.0f, tol);
+    EXPECT_NEAR(compute_gain_at_freq(x.data(), 8000.0f, SAMPLE_RATE, N_FFT), 0.5f, tol);
+    EXPECT_NEAR(compute_gain_at_freq(x.data(), 500.0f, SAMPLE_RATE, N_FFT), 0.0f, 1e-6);
+}
+
+TEST_F(MathTest, ComputeGainAtFreqFromFFT)
+{
+    // A unit cosine on bin 4 plus a DC of 0.5: the unnormalized FFT gives
+    // |X[4]| = N_FFT / 2 = 32 and |X[0]| = 0.5 * N_FFT = 32.
+    AudioBufferStatic<N_FFT> signal;
+    AudioBufferStatic<2 * N_FREQS> spectrum;
+    real_type* s = signal.get_write_ptr();
+    for (uint32_t i = 0; i < N_FFT; i++)
+        s[i] = 0.5f + std::cos(2.0f * static_cast<real_type>(M_PI) * 4.0f * i / N_FFT);
+    fft.process(signal.get_read_ptr(), spectrum.get_write_ptr());
+    EXPECT_NEAR(compute_gain_at_freq(spectrum.get_read_ptr(), 1000.0f, SAMPLE_RATE, N_FFT), 32.0f, 1e-3);
+    EXPECT_NEAR(compute_gain_at_freq(spectrum.get_read_ptr(), 0.0f, SAMPLE_RATE, N_FFT), 32.0f, 1e-3);
+    EXPECT_NEAR(compute_gain_at_freq(spectrum.get_read_ptr(), 2000.0f, SAMPLE_RATE, N_FFT), 0.0f, 1e-3);
+}
+
 TEST_F(MathTest, LinearMap)
 {
     auto x = linear_map(0.4, 0.0, 1.0, 0.0, 10.0);
@@ -149,6 +195,22 @@ TEST_F(MathTest, AlphaFromTaoBoundaries)
     auto y = alpha_from_time_const(-0.2, 0.1);
     EXPECT_NEAR(x, 1.0, 1e-8);
     EXPECT_NEAR(y, 0.0, 1e-8);
+}
+
+TEST_F(MathTest, ExponentialSmoothing)
+{
+    // 0.25 * 2 + 0.75 * 1
+    EXPECT_NEAR(exponential_smoothing(2.0f, 1.0f, 0.25f), 1.25f, 1e-6);
+}
+
+TEST_F(MathTest, EMAValues)
+{
+    // y[i] = 0.5 * x[i] + 0.5 * y[i - 1], y[-1] = 0
+    std::vector<real_type> x = { 1.0f, 0.0f, 2.0f, 2.0f };
+    std::vector<real_type> y_exp = { 0.5f, 0.25f, 1.125f, 1.5625f };
+    std::vector<real_type> y(x.size());
+    compute_ema(x.data(), y.data(), x.size(), 0.5f);
+    expect_all_near(y.data(), y_exp.data(), x.size(), 1e-6);
 }
 
 TEST_F(MathTest, EMAConvergence)
@@ -169,7 +231,8 @@ TEST_F(MathTest, EMADivergence)
     auto x = get_zeros<real_type, len>();
     auto y = get_zeros<real_type, len>();
     x[0] = 1.0f;
-    compute_ema(x.data(), y.data(), len, 1.1);
+    // The pole is at 1 - alpha, so the EMA diverges for alpha > 2.
+    compute_ema(x.data(), y.data(), len, 2.5);
     compute_abs(y.data(), y.data(), len);
     real_type y_max = compute_max(y.data(), len);
     EXPECT_GT(y_max, 2.0);
@@ -238,6 +301,54 @@ TEST_F(MathTest, ExponentialMappingBoundaries)
     real_type max = 20000.0f;
     real_type y0 = exponential_mapping(0.0f, min, max);
     real_type y1 = exponential_mapping(1.0f, min, max);
+#if AT_ENABLE_APPROX_MATH == 1
+    // fast_pow has a relative error of about 2e-4
+    EXPECT_NEAR(y0, min, 1e-3 * min);
+    EXPECT_NEAR(y1, max, 1e-3 * max);
+#else
     EXPECT_NEAR(y0, min, 1e-8);
     EXPECT_NEAR(y1, max, 1e-8);
+#endif
+}
+
+TEST_F(MathTest, FastPow2RelativeError)
+{
+    for (real_type p = -20.0f; p <= 20.0f; p += 0.01f)
+    {
+        real_type expected = std::exp2(p);
+        EXPECT_NEAR(fast_pow2(p), expected, 1e-4f * expected) << "p = " << p;
+    }
+}
+
+TEST_F(MathTest, FastSqrtRelativeError)
+{
+    for (real_type x = 1e-6f; x <= 1e6f; x *= 1.01f)
+    {
+        real_type expected = std::sqrt(x);
+        EXPECT_NEAR(fast_sqrt(x), expected, 2e-3f * expected) << "x = " << x;
+    }
+    EXPECT_EQ(fast_sqrt(0.0f), 0.0f);
+}
+
+TEST_F(MathTest, FastSinCosFullHandleAnyRange)
+{
+    for (real_type x = -4.0f * M_PI; x <= 4.0f * M_PI; x += 0.01f)
+    {
+        EXPECT_NEAR(fast_sinfull(x), std::sin(x), 1e-4f) << "x = " << x;
+        EXPECT_NEAR(fast_cosfull(x), std::cos(x), 1e-4f) << "x = " << x;
+    }
+}
+
+TEST_F(MathTest, ComputeSinCosHandleAnyRange)
+{
+#if AT_ENABLE_APPROX_MATH == 1
+    const real_type tol = 1e-4f;
+#else
+    const real_type tol = 1e-6f;
+#endif
+    for (real_type x = -4.0f * M_PI; x <= 4.0f * M_PI; x += 0.01f)
+    {
+        EXPECT_NEAR(compute_sin(x), std::sin(x), tol) << "x = " << x;
+        EXPECT_NEAR(compute_cos(x), std::cos(x), tol) << "x = " << x;
+    }
 }

@@ -77,16 +77,17 @@ class MidiParser
         ParserSysEx,
     };
 
-    ParserState pstate_;
-    MidiToken incoming_message_;
-    MidiStatusType running_status_;
+    ParserState pstate_ = ParserEmpty;
+    MidiToken incoming_message_{};
+    MidiStatusType running_status_ = MidiStatusType::MessageLast;
 
     // Masks to check for message type, and byte content
-    const uint8_t kStatusByteMask = 0x80;
-    const uint8_t kMessageMask = 0x70;
-    const uint8_t kDataByteMask = 0x7F;
-    const uint8_t kChannelMask = 0x0F;
-    const uint8_t kSystemRealTimeMask = 0x07;
+    static constexpr uint8_t STATUS_BYTE_MASK = 0x80;
+    static constexpr uint8_t MESSAGE_MASK = 0x70;
+    static constexpr uint8_t DATA_BYTE_MASK = 0x7F;
+    static constexpr uint8_t CHANNEL_MASK = 0x0F;
+    static constexpr uint8_t SYSTEM_REAL_TIME_MASK = 0x07;
+    static constexpr uint8_t SYSTEM_REAL_TIME_STATUS_MASK = 0xF8;
 };
 
 } // namespace audio_toolbox

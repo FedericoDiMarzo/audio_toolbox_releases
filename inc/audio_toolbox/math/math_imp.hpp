@@ -3,13 +3,13 @@ namespace audio_toolbox
 {
 
 template <typename T>
-void apply_gain(T* x, uint32_t n, real_type gain) noexcept
+void apply_gain(T* x, uint64_t n, real_type gain) noexcept
 {
     std::transform(x, x + n, x, [gain](T x) { return x * gain; });
 }
 
 template <typename T>
-void apply_gain_db(T* x, uint32_t n, real_type gain_db) noexcept
+void apply_gain_db(T* x, uint64_t n, real_type gain_db) noexcept
 {
     real_type gain = compute_inverse_db(gain_db);
     apply_gain(x, n, gain);

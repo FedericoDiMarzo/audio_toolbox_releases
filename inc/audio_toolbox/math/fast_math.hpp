@@ -41,24 +41,24 @@
 #ifndef __FASTMATH_C_
 #define __FASTMATH_C_
 
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wstrict-aliasing"
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wuninitialized"
-
-#include <stdint.h>
+#include <bit>
+#include <cstdint>
 
 #include "audio_toolbox/core/types.hpp"
 
-typedef union
-{
-    real_type f;
-    uint32_t i;
-} fasthelper;
+static_assert(sizeof(real_type) == sizeof(uint32_t), "fast_math requires a 32 bit IEEE 754 real_type");
 
-#ifndef __CAST
-    #define cast_u32 (uint32_t)
-#endif // __CAST
+/** Reinterprets the bits of a real_type as a 32 bit unsigned integer. */
+inline uint32_t fast_math_to_bits(real_type x)
+{
+    return std::bit_cast<uint32_t>(x);
+}
+
+/** Reinterprets a 32 bit unsigned integer as a real_type. */
+inline real_type fast_math_from_bits(uint32_t i)
+{
+    return std::bit_cast<real_type>(i);
+}
 
 inline real_type fast_min(real_type x, real_type y)
 {
@@ -72,39 +72,36 @@ inline real_type fast_max(real_type x, real_type y)
 
 inline real_type fast_abs(real_type x)
 {
-    // copy and re-interpret as 32 bit integer
-    int casted = *(int*)&x;
-    // clear highest bit
-    casted &= 0x7FFFFFFF;
-
-    // re-interpret as real_type
-    return *(real_type*)&casted;
+    // clear the sign bit
+    return fast_math_from_bits(fast_math_to_bits(x) & 0x7FFFFFFF);
 }
 
 // This algorithm is dependant on IEEE representation and only works for 32 bits
 inline real_type fast_sqrt(real_type x)
 {
-    unsigned int i = *(unsigned int*)&x;
+    uint32_t i = fast_math_to_bits(x);
     // adjust bias
     i += 127 << 23;
     // approximation of square root
     i >>= 1;
-    return *(real_type*)&i;
+    const real_type y = fast_math_from_bits(i);
+    // one Newton step: the bit trick alone is off by up to ~3.5%
+    return x > 0 ? 0.5f * (y + x / y) : 0.0f;
 }
 
 // The following code is the fast inverse square root implementation from Quake
 // III Arena
 inline real_type fast_invsqrt(real_type number)
 {
-    long i;
+    uint32_t i;
     real_type x2, y;
     const real_type threehalfs = 1.5F;
 
     x2 = number * 0.5F;
     y = number;
-    i = *(long*)&y;            // evil real_typeing point bit level hacking
+    i = fast_math_to_bits(y);  // evil floating point bit level hacking
     i = 0x5f3759df - (i >> 1); // what the fuck?
-    y = *(real_type*)&i;
+    y = fast_math_from_bits(i);
     y = y * (threehalfs - (x2 * y * y)); // 1st iteration
     // y  = y * ( threehalfs - ( x2 * y * y ) );   // 2nd iteration, this can be
     // removed
@@ -125,9 +122,8 @@ inline real_type fast_pow2(real_type p)
     real_type clipp = (p < -126) ? -126.0f : p;
     int w = (int)clipp;
     real_type z = clipp - w + offset;
-    fasthelper v;
-    v.f = cast_u32((1 << 23) * (clipp + 121.2740575f + 27.7280233f / (4.84252568f - z) - 1.49012907f * z));
-    return v.f;
+    return fast_math_from_bits(
+        static_cast<uint32_t>((1 << 23) * (clipp + 121.2740575f + 27.7280233f / (4.84252568f - z) - 1.49012907f * z)));
 }
 
 inline real_type fast_exp(real_type p)
@@ -138,9 +134,7 @@ inline real_type fast_exp(real_type p)
 inline real_type faster_pow2(real_type p)
 {
     real_type clipp = (p < -126) ? -126.0f : p;
-    fasthelper v;
-    v.f = cast_u32((1 << 23) * (clipp + 126.94269504f));
-    return v.f;
+    return fast_math_from_bits(static_cast<uint32_t>((1 << 23) * (clipp + 126.94269504f)));
 }
 
 inline real_type faster_exp(real_type p)
@@ -156,14 +150,12 @@ inline real_type faster_exp(real_type p)
 
 inline real_type fast_log2(real_type x)
 {
-    real_type y;
-    fasthelper vx, mx;
-    vx.f = x;
-    mx.i = (vx.i & 0x007FFFFF) | 0x3f000000;
-    y = (real_type)vx.i;
+    uint32_t vx = fast_math_to_bits(x);
+    real_type mx = fast_math_from_bits((vx & 0x007FFFFF) | 0x3f000000);
+    real_type y = static_cast<real_type>(vx);
     y *= 1.1920928955078125e-7f;
 
-    return y - 124.22551499f - 1.498030302f * mx.f - 1.72587999f / (0.3520887068f + mx.f);
+    return y - 124.22551499f - 1.498030302f * mx - 1.72587999f / (0.3520887068f + mx);
 }
 
 inline real_type fast_pow(real_type x, real_type p)
@@ -183,10 +175,7 @@ inline real_type fast_log(real_type x)
 
 inline real_type faster_log2(real_type x)
 {
-    real_type y;
-    fasthelper vx;
-    vx.f = x;
-    y = vx.i;
+    real_type y = static_cast<real_type>(fast_math_to_bits(x));
     y *= 1.1920928955078125e-7f;
     return y - 126.94269504f;
 }
@@ -200,10 +189,7 @@ inline real_type faster_ln(real_type x)
 {
     //  return 0.69314718f * faster_log2(x);
 
-    real_type y;
-    fasthelper vx;
-    vx.f = x;
-    y = vx.i;
+    real_type y = static_cast<real_type>(fast_math_to_bits(x));
     y *= 8.2629582881927490e-8f;
     return y - 87.989971088f;
 }
@@ -504,25 +490,18 @@ inline real_type fast_sin(real_type x)
     static const real_type fouroverpi = 1.2732395447351627f;
     static const real_type fouroverpisq = 0.40528473456935109f;
     static const real_type q = 0.78444488374548933f;
-    fasthelper p, r, s, vx;
-    uint32_t sign;
+    uint32_t vx = fast_math_to_bits(x);
+    uint32_t sign = vx & 0x80000000;
+    real_type abs_x = fast_math_from_bits(vx & 0x7FFFFFFF);
 
-    p.f = 0.20363937680730309f;
-    r.f = 0.015124940802184233f;
-    s.f = -0.0032225901625579573f;
+    real_type p = fast_math_from_bits(fast_math_to_bits(0.20363937680730309f) | sign);
+    real_type r = fast_math_from_bits(fast_math_to_bits(0.015124940802184233f) | sign);
+    real_type s = fast_math_from_bits(fast_math_to_bits(-0.0032225901625579573f) ^ sign);
 
-    vx.f = x;
-    sign = vx.i & 0x80000000;
-    vx.i = vx.i & 0x7FFFFFFF;
-
-    real_type qpprox = fouroverpi * x - fouroverpisq * x * vx.f;
+    real_type qpprox = fouroverpi * x - fouroverpisq * x * abs_x;
     real_type qpproxsq = qpprox * qpprox;
 
-    p.i |= sign;
-    r.i |= sign;
-    s.i ^= sign;
-
-    return q * qpprox + qpproxsq * (p.f + qpproxsq * (r.f + qpproxsq * s.f));
+    return q * qpprox + qpproxsq * (p + qpproxsq * (r + qpproxsq * s));
 }
 
 inline real_type faster_sin(real_type x)
@@ -530,19 +509,15 @@ inline real_type faster_sin(real_type x)
     static const real_type fouroverpi = 1.2732395447351627f;
     static const real_type fouroverpisq = 0.40528473456935109f;
     static const real_type q = 0.77633023248007499f;
-    fasthelper p, vx;
-    uint32_t sign;
+    uint32_t vx = fast_math_to_bits(x);
+    uint32_t sign = vx & 0x80000000;
+    real_type abs_x = fast_math_from_bits(vx & 0x7FFFFFFF);
 
-    p.f = 0.22308510060189463f;
-    vx.f = x;
-    sign = vx.i & 0x80000000;
-    vx.i &= 0x7FFFFFFF;
+    real_type qpprox = fouroverpi * x - fouroverpisq * x * abs_x;
 
-    real_type qpprox = fouroverpi * x - fouroverpisq * x * vx.f;
+    real_type p = fast_math_from_bits(fast_math_to_bits(0.22308510060189463f) | sign);
 
-    p.i |= sign;
-
-    return qpprox * (q + p.f * qpprox);
+    return qpprox * (q + p * qpprox);
 }
 
 inline real_type fast_sinfull(real_type x)
@@ -550,8 +525,8 @@ inline real_type fast_sinfull(real_type x)
     static const real_type twopi = 6.2831853071795865f;
     static const real_type invtwopi = 0.15915494309189534f;
 
-    // int k = x * invtwopi;
-    real_type k = x * invtwopi;
+    // k must be truncated to an integer number of periods
+    real_type k = static_cast<real_type>(static_cast<int32_t>(x * invtwopi));
     real_type half = (x < 0) ? -0.5f : 0.5f;
     return fast_sin((half + k) * twopi - x);
 }
@@ -561,8 +536,8 @@ inline real_type faster_sinfull(real_type x)
     static const real_type twopi = 6.2831853071795865f;
     static const real_type invtwopi = 0.15915494309189534f;
 
-    // int k = x * invtwopi;
-    real_type k = x * invtwopi;
+    // k must be truncated to an integer number of periods
+    real_type k = static_cast<real_type>(static_cast<int32_t>(x * invtwopi));
     real_type half = (x < 0) ? -0.5f : 0.5f;
     return faster_sin((half + k) * twopi - x);
 }
@@ -579,11 +554,7 @@ inline real_type faster_cos(real_type x)
 {
     static const real_type twooverpi = 0.63661977236758134f;
     static const real_type p = 0.54641335845679634f;
-    fasthelper vx;
-    vx.f = x;
-    vx.i &= 0x7FFFFFFF;
-
-    real_type qpprox = 1.0f - twooverpi * vx.f;
+    real_type qpprox = 1.0f - twooverpi * fast_abs(x);
 
     return qpprox + p * qpprox * (1.0f - qpprox * qpprox);
 }
@@ -616,8 +587,8 @@ inline real_type fast_tanfull(real_type x)
     static const real_type twopi = 6.2831853071795865f;
     static const real_type invtwopi = 0.15915494309189534f;
 
-    // int k = x * invtwopi;
-    real_type k = x * invtwopi;
+    // k must be truncated to an integer number of periods
+    real_type k = static_cast<real_type>(static_cast<int32_t>(x * invtwopi));
     real_type half = (x < 0) ? -0.5f : 0.5f;
     real_type xnew = x - (half + k) * twopi;
 
@@ -629,8 +600,8 @@ inline real_type faster_tanfull(real_type x)
     static const real_type twopi = 6.2831853071795865f;
     static const real_type invtwopi = 0.15915494309189534f;
 
-    // int k = x * invtwopi;
-    real_type k = x * invtwopi;
+    // k must be truncated to an integer number of periods
+    real_type k = static_cast<real_type>(static_cast<int32_t>(x * invtwopi));
     real_type half = (x < 0) ? -0.5f : 0.5f;
     real_type xnew = x - (half + k) * twopi;
 
@@ -638,8 +609,5 @@ inline real_type faster_tanfull(real_type x)
 }
 
 // #endif // FASTTRIG
-
-#pragma GCC diagnostic pop // -Wstrict-aliasing
-#pragma GCC diagnostic pop // -Wuninitialized
 
 #endif // __FASTMATH_C_

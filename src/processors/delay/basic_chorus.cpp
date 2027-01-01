@@ -19,7 +19,9 @@ BasicChorus create_preset_slow_lfo_modulator(uint32_t sample_rate,
     for (uint32_t i = 0; i < num_delay_lines; i++)
     {
         auto lfo = std::make_unique<WavetableOscillator>(lfo_lut, sample_rate, 1.0f);
-        auto delay_line = std::make_unique<FractionalDelay>(max_delay, std::move(lfo));
+        // Twice the delay range, so that the modulation (up to delay * (1 + depth)) is not clamped
+        // at the end of the delay line.
+        auto delay_line = std::make_unique<FractionalDelay>(2.0f * max_delay, std::move(lfo));
         delay_line->set_random_range(min_delay, max_delay);
         delay_line->set_modulation_frequency(0.1f, 0.5f);
         delay_line->randomize();

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <complex>
 #include <cstdint>
 
@@ -78,7 +79,9 @@ class SeekableAudioBufferStatic : public AudioBufferStatic<LEN, CHANNELS, T>
     /**
      * @brief Update the seek pointer to the next block.
      *
-     * @note When the end of the buffer is reached the seek pointer is reset.
+     * @note When the next block would not fit entirely inside the loop, the
+     * seek pointer is reset to the start of the buffer, so the last
+     * loop_len % BLOCK_LEN samples of the loop are skipped.
      */
     // TODO: Crossfade when looping back
     void update();
@@ -87,7 +90,8 @@ class SeekableAudioBufferStatic : public AudioBufferStatic<LEN, CHANNELS, T>
      * @brief Copy the current block to a raw buffer.
      *
      * @param output Raw buffer to copy to. Should have the same len as the
-     * block.
+     * block. If the loop is shorter than one block, the samples past the end
+     * of the loop are set to zero.
      */
     inline void copy_block_to(T* output) noexcept;
 };
